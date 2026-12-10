@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin - Orders</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; background: #f3f3f6; color: #222; }
+  header { background: #333; color: #fff; padding: 14px 16px; font-size: 20px; display: flex; justify-content: space-between; align-items: center; }
+  header a { color: #fff; font-size: 13px; cursor: pointer; text-decoration: underline; }
+  .box { max-width: 380px; margin: 60px auto; background: #fff; padding: 20px; border-radius: 10px; }
+  input { width: 100%; padding: 12px; margin: 6px 0 14px; box-sizing: border-box; font-size: 16px; }
+  button { background: #333; color: #fff; border: 0; padding: 10px 14px; font-size: 15px; border-radius: 6px; cursor: pointer; }
+  button.plain { background: #ddd; color: #333; }
+  #bar { display: flex; gap: 8px; padding: 12px; flex-wrap: wrap; align-items: center; }
+  #list { padding: 0 12px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .order { background: #fff; border-radius: 10px; padding: 12px; }
+  .order h3 { margin: 0 0 2px; font-size: 16px; }
+  .order small { color: #666; }
+  .order pre { white-space: pre-wrap; font-family: Arial, sans-serif; background: #f7f7f7; padding: 8px; border-radius: 6px; margin: 8px 0; }
+  select { padding: 8px; font-size: 15px; }
+  .New { border-left: 6px solid #e53935; }
+  .Packed { border-left: 6px solid #fb8c00; }
+  .Delivered { border-left: 6px solid #43a047; }
+  .hidden { display: none; }
+  #msg { color: red; }
+</style>
+</head>
+<body>
+<header><span>Admin - Orders</span><a id="out" class="hidden" onclick="logout()">Log out</a></header>
+
+<div id="login" class="box">
+  <h2>Admin login</h2>
+  <input id="pw" type="password" placeholder="Admin password">
+  <button onclick="login()">Open orders</button>
+  <p id="msg"></p>
+</div>
+
+<div id="main" class="hidden">
+  <div id="bar"></div>
+  <div id="list"></div>
+</div>
+
+<script>
+// ====== CHANGE THIS LINE (same link you used in index.html) ======
+var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzmaeBqr_YTDgDarHwCUcxtcMkvWlE2LtsA68NptnK1F8LKC_Q0qBJV2QWC5moTzrB-SQ/exec";
+// =================================================================
+
+var pw = "", orders = [], filter = "All", timer = null;
+function $(id) { return document.getElementById(id); }
+
+function api(body) {
+  return fetch(SCRIPT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(body)
+  }).then(function (r) { return r.json(); });
+}
+
+function login() {
+  pw = $("pw").value;
+  $("msg").textContent = "Please wait...";
+  load(true);
+}
+
+function logout() {
+  pw = ""; orders = [];
+  clearInterval(timer);
+  $("main").classList.add("hidden");
+  $("out").classList.add("hidden");
+  $("login").classList.remove("hidden");
+  $("pw").value = "";
+  $("msg").textContent = "";
+}
+
+function load(first) {
+  api({ action: "orders", pw: pw }).then(function (d) {
+    if (!d.ok) { if (first) $("msg").textContent = d.error; return; }
+    orders = d.orders;
+    if (first) {
+      $("login").classList.add("hidden");
+      $("main").classList.remove("hidden");
+      $("out").classList.remove("hidden");
+      timer = setInterval(function () { load(false); }, 60000);
+    }
+    draw();
+  }).catch(function () { if (first) $("msg").textContent = "Could not connect. Try again."; });
+}
+
+function draw() {
+  var bar = $("bar");
+  bar.textContent = "";
+  ["All", "New", "Packed", "Delivered"].forEach(function (f) {
+    var n = f === "All" ? orders.length : orders.filter(function (o) { return o.status === f; }).length;
+    var b = document.createElement("button");
+    b.textContent = f + " (" + n + ")";
+    if (f !== filter) b.className = "plain";
+    b.onclick = function () { filter = f; draw(); };
+    bar.appendChild(b);
+  });
+  var r = document.createElement("button");
+  r.textContent = "Refresh"; r.className = "plain";
+  r.onclick = function () { load(false); };
+  bar.appendChild(r);
+
+  var list = $("list");
+  list.textContent = "";
+  orders.forEach(function (o) {
+    if (filter !== "All" && o.status !== filter) return;
+    var c = document.createElement("div");
+    c.className = "order " + o.status;
+    var h = document.createElement("h3"); h.textContent = o.shop;
+    var s = document.createElement("small"); s.textContent = o.id + "  |  " + o.time;
+    var ph = document.createElement("div"); ph.style.margin = "4px 0";
+    var a = document.createElement("a"); a.href = "tel:" + o.phone; a.textContent = o.phone;
+    ph.appendChild(a);
+    var pre = document.createElement("pre"); pre.textContent = o.items;
+    var sel = document.createElement("select");
+    ["New", "Packed", "Delivered"].forEach(function (st) {
+      var op = document.createElement("option");
+      op.value = st; op.textContent = st; if (st === o.status) op.selected = true;
+      sel.appendChild(op);
+    });
+    sel.onchange = function () {
+      api({ action: "setstatus", pw: pw, id: o.id, status: sel.value }).then(function () { load(false); });
+    };
+    c.append(h, s, ph, pre, sel);
+    list.appendChild(c);
+  });
+  if (!list.children.length) list.textContent = "No orders here yet.";
+}
+</script>
+</body>
+</html>

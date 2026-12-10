@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wholesale Cosmetics</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; background: #faf5f7; color: #222; }
+  header { background: #c2185b; color: #fff; padding: 14px 16px; font-size: 20px; display: flex; justify-content: space-between; align-items: center; }
+  header a { color: #fff; font-size: 13px; cursor: pointer; text-decoration: underline; }
+  .box { max-width: 420px; margin: 40px auto; background: #fff; padding: 20px; border-radius: 10px; }
+  input { width: 100%; padding: 12px; margin: 6px 0 14px; box-sizing: border-box; font-size: 16px; }
+  button { background: #c2185b; color: #fff; border: 0; padding: 12px 16px; font-size: 16px; border-radius: 6px; cursor: pointer; }
+  button.plain { background: #eee; color: #333; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs button { flex: 1; }
+  #chips { display: flex; gap: 8px; padding: 12px 12px 0; overflow-x: auto; }
+  #chips button { white-space: nowrap; padding: 8px 14px; font-size: 14px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; padding: 12px; }
+  .card { background: #fff; border-radius: 10px; padding: 10px; }
+  .card img { width: 100%; height: 150px; object-fit: contain; }
+  .card h3 { font-size: 15px; margin: 8px 0 4px; }
+  .card p { font-size: 13px; color: #555; margin: 0 0 8px; }
+  #cart { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 2px solid #c2185b; padding: 10px; max-height: 40vh; overflow: auto; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; }
+  .hidden { display: none; }
+  #msg { color: red; }
+  .done { text-align: center; padding: 40px 20px; }
+</style>
+</head>
+<body>
+<header><span>Wholesale Cosmetics</span><a id="switch" class="hidden" onclick="logout()">Switch shop</a></header>
+
+<div id="login" class="box hidden">
+  <div class="tabs">
+    <button id="tabLogin" onclick="setMode('login')">Login</button>
+    <button id="tabReg" class="plain" onclick="setMode('register')">New shop? Register</button>
+  </div>
+  <label>Shop name</label>
+  <input id="shop" placeholder="e.g. Sri Lakshmi Medicals">
+  <label>Phone number</label>
+  <input id="phone" type="tel" placeholder="10 digit number">
+  <button id="goBtn" onclick="authenticate()">Login</button>
+  <p id="msg"></p>
+</div>
+
+<div id="shopArea" class="hidden">
+  <div id="chips"></div>
+  <div id="grid"></div>
+  <div style="height:230px"></div>
+  <div id="cart">
+    <b>Your Cart</b>
+    <div id="cartItems">Cart is empty</div>
+    <button id="buyBtn" onclick="buyNow()" style="margin-top:8px">Buy Now</button>
+    <span id="status"></span>
+  </div>
+</div>
+
+<div id="doneArea" class="hidden done">
+  <h2>Order placed</h2>
+  <p>Your order number is <b id="orderId"></b>.<br>We will pack and deliver it soon.</p>
+  <button onclick="backToShop()">Order more</button>
+</div>
+
+<script>
+// ====== CHANGE THIS LINE ======
+var SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzmaeBqr_YTDgDarHwCUcxtcMkvWlE2LtsA68NptnK1F8LKC_Q0qBJV2QWC5moTzrB-SQ/exec";
+// ==============================
+
+var products = [], cart = {}, shopName = "", shopPhone = "", mode = "login", activeCat = "All";
+
+function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+function $(id) { return document.getElementById(id); }
+
+function api(body) {
+  return fetch(SCRIPT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(body)
+  }).then(function (r) { return r.json(); });
+}
+
+function setMode(m) {
+  mode = m;
+  $("tabLogin").className = m === "login" ? "" : "plain";
+  $("tabReg").className = m === "register" ? "" : "plain";
+  $("goBtn").textContent = m === "login" ? "Login" : "Register";
+  $("msg").textContent = "";
+}
+
+function authenticate(auto, name, phone) {
+  var n = auto ? name : $("shop").value.trim();
+  var p = auto ? phone : $("phone").value.trim();
+  $("msg").textContent = "Please wait...";
+  api({ action: auto ? "login" : mode, shop: n, phone: p }).then(function (d) {
+    if (!d.ok) {
+      if (auto) { logout(); } else { $("msg").textContent = d.error; }
+      return;
+    }
+    shopName = d.shop; shopPhone = p; products = d.products;
+    save("shop", shopName); save("phone", p);
+    $("login").classList.add("hidden");
+    $("doneArea").classList.add("hidden");
+    $("shopArea").classList.remove("hidden");
+    $("switch").classList.remove("hidden");
+    activeCat = "All";
+    showChips(); showProducts();
+  }).catch(function () {
+    $("msg").textContent = "No internet or something went wrong. Try again.";
+    $("login").classList.remove("hidden");
+  });
+}
+
+function logout() {
+  save("shop", ""); save("phone", "");
+  cart = {}; showCart();
+  $("shopArea").classList.add("hidden");
+  $("doneArea").classList.add("hidden");
+  $("switch").classList.add("hidden");
+  $("login").classList.remove("hidden");
+  $("msg").textContent = "";
+}
+
+(function () {
+  var s = load("shop"), p = load("phone");
+  if (s && p) { authenticate(true, s, p); } else { $("login").classList.remove("hidden"); }
+})();
+
+function showChips() {
+  var cats = ["All"];
+  products.forEach(function (p) { if (cats.indexOf(p.category) < 0) cats.push(p.category); });
+  var box = $("chips");
+  box.textContent = "";
+  cats.forEach(function (c) {
+    var b = document.createElement("button");
+    b.textContent = c;
+    if (c !== activeCat) b.className = "plain";
+    b.onclick = function () { activeCat = c; showChips(); showProducts(); };
+    box.appendChild(b);
+  });
+}
+
+function showProducts() {
+  var grid = $("grid");
+  grid.textContent = "";
+  products.forEach(function (p, i) {
+    if (activeCat !== "All" && p.category !== activeCat) return;
+    var card = document.createElement("div"); card.className = "card";
+    var img = document.createElement("img"); img.src = p.image; img.alt = p.name;
+    var h = document.createElement("h3"); h.textContent = p.name;
+    var d = document.createElement("p"); d.textContent = p.desc;
+    var b = document.createElement("button"); b.textContent = "Add to cart";
+    b.onclick = function () { cart[i] = (cart[i] || 0) + 1; showCart(); };
+    card.append(img, h, d, b);
+    grid.appendChild(card);
+  });
+}
+
+function showCart() {
+  var box = $("cartItems");
+  box.textContent = "";
+  $("status").textContent = "";
+  var keys = Object.keys(cart);
+  if (keys.length === 0) { box.textContent = "Cart is empty"; return; }
+  keys.forEach(function (k) {
+    var row = document.createElement("div"); row.className = "row";
+    var name = document.createElement("span"); name.textContent = products[k].name;
+    var ctl = document.createElement("span");
+    var minus = document.createElement("button"); minus.textContent = "-";
+    var qty = document.createElement("span"); qty.textContent = " " + cart[k] + " ";
+    var plus = document.createElement("button"); plus.textContent = "+";
+    minus.onclick = function () { cart[k]--; if (cart[k] <= 0) delete cart[k]; showCart(); };
+    plus.onclick = function () { cart[k]++; showCart(); };
+    ctl.append(minus, qty, plus);
+    row.append(name, ctl);
+    box.appendChild(row);
+  });
+}
+
+function buyNow() {
+  var keys = Object.keys(cart);
+  if (keys.length === 0) { $("status").textContent = " Add something to the cart first."; return; }
+  var list = "";
+  keys.forEach(function (k, n) { list += (n + 1) + ". " + products[k].name + " x " + cart[k] + "\n"; });
+  $("status").textContent = " Placing order...";
+  $("buyBtn").disabled = true;
+  api({ action: "order", shop: shopName, phone: shopPhone, items: list }).then(function (d) {
+    $("buyBtn").disabled = false;
+    if (d.ok) {
+      cart = {}; showCart();
+      $("orderId").textContent = d.id;
+      $("shopArea").classList.add("hidden");
+      $("doneArea").classList.remove("hidden");
+    } else {
+      $("status").textContent = " " + d.error;
+    }
+  }).catch(function () {
+    $("buyBtn").disabled = false;
+    $("status").textContent = " Could not place the order. Check internet and try again.";
+  });
+}
+
+function backToShop() {
+  $("doneArea").classList.add("hidden");
+  $("shopArea").classList.remove("hidden");
+}
+</script>
+</body>
+</html>
